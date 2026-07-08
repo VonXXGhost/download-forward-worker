@@ -1,0 +1,10 @@
+node_modules/
+.wrangler/
+worker-configuration.d.ts
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.env
+.env.*

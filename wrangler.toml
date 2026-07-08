@@ -1,0 +1,6 @@
+name = "download-forward-worker"
+main = "src/index.ts"
+compatibility_date = "2025-07-08"
+
+[observability]
+enabled = true
