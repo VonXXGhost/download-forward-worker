@@ -80,38 +80,21 @@ export default {
       responseHeaders.set('Content-Length', contentLength);
     }
 
-    let body: ReadableStream<Uint8Array> | null = response.body;
-
-    if (key && body && xorBytes > 0) {
-      const reader = body.getReader();
+    if (key && xorBytes > 0) {
+      const buf = await response.arrayBuffer();
       const keyBytes = new TextEncoder().encode(key);
-      let headerLeft = xorBytes;
-      let keyOffset = 0;
-
-      body = new ReadableStream({
-        async pull(controller) {
-          const { done, value } = await reader.read();
-          if (done) {
-            controller.close();
-            return;
-          }
-          if (headerLeft > 0) {
-            const n = Math.min(headerLeft, value.length);
-            for (let i = 0; i < n; i++) {
-              value[i] ^= keyBytes[(keyOffset + i) % keyBytes.length];
-            }
-            keyOffset += n;
-            headerLeft -= n;
-          }
-          controller.enqueue(value);
-        },
-        cancel() {
-          reader.cancel();
-        },
+      const view = new Uint8Array(buf);
+      const n = Math.min(xorBytes, view.length);
+      for (let i = 0; i < n; i++) {
+        view[i] ^= keyBytes[i % keyBytes.length];
+      }
+      return new Response(buf, {
+        status: 200,
+        headers: responseHeaders,
       });
     }
 
-    return new Response(body, {
+    return new Response(response.body, {
       status: 200,
       headers: responseHeaders,
     });
