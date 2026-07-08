@@ -1,3 +1,5 @@
+const DEFAULT_XOR_BYTES = 1024;
+
 function urlSafeBase64Decode(encoded: string): string {
   let str = encoded.replace(/-/g, '+').replace(/_/g, '/');
   while (str.length % 4 !== 0) {
@@ -6,16 +8,20 @@ function urlSafeBase64Decode(encoded: string): string {
   return atob(str);
 }
 
-function xorTransform(key: string): TransformStream<Uint8Array, Uint8Array> {
+function xorTransform(key: string, headerBytes: number): TransformStream<Uint8Array, Uint8Array> {
   const keyBytes = new TextEncoder().encode(key);
-  let offset = 0;
+  let bytesProcessed = 0;
   return new TransformStream({
     transform(chunk, controller) {
       const result = new Uint8Array(chunk.length);
       for (let i = 0; i < chunk.length; i++) {
-        result[i] = chunk[i] ^ keyBytes[(offset + i) % keyBytes.length];
+        if (bytesProcessed < headerBytes) {
+          result[i] = chunk[i] ^ keyBytes[bytesProcessed % keyBytes.length];
+        } else {
+          result[i] = chunk[i];
+        }
+        bytesProcessed++;
       }
-      offset += chunk.length;
       controller.enqueue(result);
     },
   });
@@ -42,9 +48,15 @@ export default {
     const forward = url.searchParams.get('forward');
     const fileName = url.searchParams.get('name');
     const key = url.searchParams.get('key');
+    const xorBytesParam = url.searchParams.get('xor_bytes');
+    const xorBytes = xorBytesParam !== null ? parseInt(xorBytesParam, 10) : DEFAULT_XOR_BYTES;
 
     if (!forward || !fileName) {
       return new Response('Missing "forward" or "name" parameter', { status: 400 });
+    }
+
+    if (xorBytesParam !== null && (isNaN(xorBytes) || xorBytes < 0)) {
+      return new Response('Invalid "xor_bytes" parameter', { status: 400 });
     }
 
     let targetUrl: string;
@@ -89,8 +101,8 @@ export default {
 
     let body: ReadableStream<Uint8Array> | null = response.body;
 
-    if (key && body) {
-      body = body.pipeThrough(xorTransform(key));
+    if (key && body && xorBytes > 0) {
+      body = body.pipeThrough(xorTransform(key, xorBytes));
     }
 
     return new Response(body, {
