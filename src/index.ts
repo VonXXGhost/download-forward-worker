@@ -13,15 +13,23 @@ function xorTransform(key: string, headerBytes: number): TransformStream<Uint8Ar
   let bytesProcessed = 0;
   return new TransformStream({
     transform(chunk, controller) {
-      const result = new Uint8Array(chunk.length);
-      for (let i = 0; i < chunk.length; i++) {
-        if (bytesProcessed < headerBytes) {
-          result[i] = chunk[i] ^ keyBytes[bytesProcessed % keyBytes.length];
-        } else {
-          result[i] = chunk[i];
-        }
-        bytesProcessed++;
+      if (bytesProcessed >= headerBytes) {
+        controller.enqueue(chunk);
+        return;
       }
+
+      const result = new Uint8Array(chunk.length);
+      const remaining = headerBytes - bytesProcessed;
+      const xorLen = Math.min(remaining, chunk.length);
+
+      for (let i = 0; i < xorLen; i++) {
+        result[i] = chunk[i] ^ keyBytes[(bytesProcessed + i) % keyBytes.length];
+      }
+      for (let i = xorLen; i < chunk.length; i++) {
+        result[i] = chunk[i];
+      }
+
+      bytesProcessed += chunk.length;
       controller.enqueue(result);
     },
   });
