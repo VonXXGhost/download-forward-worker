@@ -8,33 +8,6 @@ function urlSafeBase64Decode(encoded: string): string {
   return atob(str);
 }
 
-function xorTransform(key: string, headerBytes: number): TransformStream<Uint8Array, Uint8Array> {
-  const keyBytes = new TextEncoder().encode(key);
-  let bytesProcessed = 0;
-  return new TransformStream({
-    transform(chunk, controller) {
-      if (bytesProcessed >= headerBytes) {
-        controller.enqueue(chunk);
-        return;
-      }
-
-      const result = new Uint8Array(chunk.length);
-      const remaining = headerBytes - bytesProcessed;
-      const xorLen = Math.min(remaining, chunk.length);
-
-      for (let i = 0; i < xorLen; i++) {
-        result[i] = chunk[i] ^ keyBytes[(bytesProcessed + i) % keyBytes.length];
-      }
-      for (let i = xorLen; i < chunk.length; i++) {
-        result[i] = chunk[i];
-      }
-
-      bytesProcessed += chunk.length;
-      controller.enqueue(result);
-    },
-  });
-}
-
 export default {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
@@ -110,7 +83,32 @@ export default {
     let body: ReadableStream<Uint8Array> | null = response.body;
 
     if (key && body && xorBytes > 0) {
-      body = body.pipeThrough(xorTransform(key, xorBytes));
+      const reader = body.getReader();
+      const keyBytes = new TextEncoder().encode(key);
+      let headerLeft = xorBytes;
+      let keyOffset = 0;
+
+      body = new ReadableStream({
+        async pull(controller) {
+          const { done, value } = await reader.read();
+          if (done) {
+            controller.close();
+            return;
+          }
+          if (headerLeft > 0) {
+            const n = Math.min(headerLeft, value.length);
+            for (let i = 0; i < n; i++) {
+              value[i] ^= keyBytes[(keyOffset + i) % keyBytes.length];
+            }
+            keyOffset += n;
+            headerLeft -= n;
+          }
+          controller.enqueue(value);
+        },
+        cancel() {
+          reader.cancel();
+        },
+      });
     }
 
     return new Response(body, {
